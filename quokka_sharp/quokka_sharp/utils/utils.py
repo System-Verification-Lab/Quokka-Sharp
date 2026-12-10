@@ -11,7 +11,7 @@ _pat = re.compile(rf'^\s*({_num})?\s*([+\-]\s*{_num})?\s*[ij]?\s*$')
 
 def parse_complex_decimal(s: str):
     s = s.strip().replace("\\n", "").replace(" ", "")
-    s = s.replace("i", "j")  # 统一虚数单位
+    s = s.replace("i", "j")  # imaginary units should be consistant
 
     if "j" not in s:
         return Decimal(s), Decimal(0)
@@ -32,6 +32,8 @@ def parse_complex_decimal(s: str):
     real_s = m.group(1) or "0"
     imag_s = (m.group(2) or "0").replace("+-", "-")
     return Decimal(real_s), Decimal(imag_s)
+
+# TODO: parse the wmc result as polynomials.
 
 def parse_wmc_result(result, square: bool):
     get_result      = qc.CONFIG["GetResult"]

@@ -22,7 +22,8 @@ class functionalities:
 		basis = validate_basis(basis)
 		# Get CNF for the merged circuit (for computational base instaed of cliffordt, use `computational_basis = True`)
 		cnf = qk.encoding.QASM2CNF(circuit1, computational_basis = (basis == "comp"))
-		# "id" or "2n"
+		# TODO: cnf.write_to_file("test.cnf") use this function to export CNF file before run the model counter.
+  		# "id" or "2n"
 		return qk.CheckEquivalence(cnf, check = check, N = N, epsilon = epsilon)
 	
 	def sim(qasmfile, basis, measurement): 

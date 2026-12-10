@@ -9,6 +9,9 @@ from .. import config as qc
 
 DEBUG           = qc.CONFIG["DEBUG"]
 
+# TODO: all functions that include "*syn*", "measurement", "project*" "precondition", "postcondition"... in their names can be ignored.
+# Only work in computational basis branch self.computational_basis = false
+
 class Variables:
     """
     Class to manage the variables of the CNF encoding.
@@ -634,6 +637,7 @@ class CNF:
             if DEBUG:
                 print(f"ADD ({var}):", neg_weight, " ",  weight)
             self.weights[var] = (weight, neg_weight)
+        # TODO: extend the weights here to symbolic weights
 
     def _weights_to_string(self, syntesis_fomat=False):
         """

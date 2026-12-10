@@ -315,6 +315,8 @@ def frac_to_float(frac: str):
         else:
             return Decimal(math.pow(-1,sign) * num / denom)
 
+# ADD parameter parsing
+
 def get_angle(angle: str):
     """
     Converts an angle in string format to a float or Decimal.
@@ -517,6 +519,8 @@ def QASMparser(filename) -> Circuit:
                 qubitc2 = get_num(qubits[1])
                 qubitr = get_num(qubits[2])
             circuit.add_ccx(qubitc1, qubitc2, qubitr)
+
+        # rotation gates [need to add parameter]
 
         elif len(gate) > 4 and gate[0:2] in RotationGates:
             gate_angle = re.findall(r"(.*?)\((.*?)\)",gate)[0]

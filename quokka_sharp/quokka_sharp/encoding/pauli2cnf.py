@@ -3,6 +3,8 @@ import math
 from decimal import Decimal, getcontext
 getcontext().prec = 32
 
+# TODO: only RZ2CNF, RX2CNF, RY2CNF are relevant.
+
 class pauli2cnf:
     """
     This class contains the functions to convert a quantum circuit to CNF clauses in the Pauli basis.
