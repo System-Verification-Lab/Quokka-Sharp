@@ -254,7 +254,7 @@ class CNF:
     """
     Class to manage the CNF encoding of a quantum circuit.
     """
-    def __init__(self, n = 0, ancillas=0, computational_basis=False, ganak = False, unitary_encoding = False, Unitary = None):
+    def __init__(self, n = 0, ancillas=0, computational_basis=False, ganak = None, unitary_encoding = False, Unitary = None): #PATCH: changed ganak = None
         self.clause = 0
         self.n = n
         self.ancillas = ancillas
@@ -270,7 +270,9 @@ class CNF:
         self.syn_gate_picking_vars_by_layer_and_gate = {}
         self.syn_gate_picking_vars = {}
         self.syn_projection_vars = set()
-        self.ganak = ganak
+        #self.ganak = ganak # PATCH - Removed
+        self._ganak_override = ganak          # PATCH None = derive from ToolInvocation 
+
         self.unitary_encoding = unitary_encoding
         self.Unitary = Unitary
         if unitary_encoding:
@@ -308,6 +310,21 @@ class CNF:
             self.vars = Variables(self, computational_basis, unitary_encoding, Unitary) # variables at timestep m (end of circuit)
             self.vars_init = self.vars.copy()     # variables at timestep 0
 
+    @property
+    def ganak(self):
+        if self._ganak_override is not None:
+            return self._ganak_override
+        return qc.solver_info().ganak
+
+    @ganak.setter
+    def ganak(self, value):
+        self._ganak_override = value
+
+    @property
+    def mode(self):
+        return qc.solver_info().mode
+
+    
     @staticmethod
     def _is_zero_imag_part(value):
         if isinstance(value, Decimal):
@@ -685,6 +702,7 @@ class CNF:
         return ' '.join([str(v) for vars in VarList for v in vars])
 
     def write_to_file(self, cnf_file, syntesis_fomat = False, projectionset = []):
+        #qc.debug_solver(self._ganak_override) #PATCH Debug line - Commented
         with open(cnf_file, 'w') as the_file:
             the_file.writelines("p cnf " + str(self.vars.var)+" "+str(self.clause)+"\n")
             if len(projectionset) > 0:
@@ -985,14 +1003,14 @@ def check_unitary_and_qubits(U, tol=1e-12):
     return is_unitary, num_qubits
 
 
-def QASM2CNF(circuit: Circuit, computational_basis = False, ancillas = 0, ganak = False) -> CNF:
+def QASM2CNF(circuit: Circuit, computational_basis = False, ancillas = 0, ganak = None) -> CNF: #Patch - changed ganak default to None
     """
     Construct a CNF object for a given quantum circuit.
     Args:
         circuit (Circuit): The quantum circuit to be encoded.
         computational_basis (bool): If True, the variables are in the computational basis, otherwise in the Pauli basis.
         ancillas (int): The number of ancilla qubits.
-        ganak (bool): If True, use Ganak encoding.
+        ganak (bool|None): If True, use Ganak encoding. None derives it from ToolInvocation. #PATCH
     Returns:
         CNF: The CNF object representing the quantum circuit.
     """
