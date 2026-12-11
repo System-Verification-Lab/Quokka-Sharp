@@ -675,21 +675,39 @@ class CNF:
             lines.append(line)
         return ''.join(lines)
 
+    @staticmethod
+    def _ganak6_weight_line(var, weight):   # PATCH
+        """Ganak mode 6 wants every weight as 'a + bi' / 'a - bi', also real-only ones."""
+        re_part = weight.real if isinstance(weight, complex) else weight
+        im_part = weight.imag if isinstance(weight, complex) else 0
+        sign = "-" if im_part < 0 else "+"
+        return f"c p weight {var} {re_part} {sign} {abs(im_part)}i 0\n"
+
     def encode_weight(self, var, weight):
+        # PATCH: ganak mode dispatch; gpmc and unknown solvers fall through unchanged
+        if self.ganak:
+            if self.mode == 6:
+                return self._ganak6_weight_line(var, weight)
+            if self.mode == 7 and isinstance(weight, complex) and abs(weight.imag) > 1e-15:
+                raise ValueError(
+                    "ganak mode 7 supports real weights only (it silently drops imaginary parts); "
+                    "this encoding has complex weights (e.g. T/S gates in the computational basis). Use --mode=6.")
+            if self.mode == 13:
+                raise NotImplementedError("ganak mode 13 weight encoding is not implemented")
+
+        # original behaviour (gpmc, ganak mode 7 with real weights, unknown) -- untouched
         is_complex = isinstance(weight, complex)
-        weight_kind = "weight" 
-            # if not syntesis_fomat:
-            #     weight_kind = "weight"
+        weight_kind = "weight"
         real_part = weight.real if isinstance(weight, complex) else weight
         line = f"c p {weight_kind} {var} {real_part}"
         if is_complex:
-                # support ganak complex format
             if self.ganak:
                 line += f" + {weight.imag}i"
             else:
                 line += f" {weight.imag}"
         line += " 0\n"
         return line
+
 
     def ProjectionSet(self, VarList):
         """
