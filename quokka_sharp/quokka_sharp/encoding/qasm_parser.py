@@ -3,6 +3,10 @@ import re
 from decimal import Decimal, getcontext
 from typing import Optional
 
+# ANGLE/PARAM EXTENSION: exact affine angle parsing for parameterised (QASM3 `input`) circuits
+from .param_angle import Angle, get_param_arg, ParamAngleError
+
+
 getcontext().prec = 32
 
 HermiGates = ['id', 'h', 'cx', 'cz', 'cy', 'swap', 'x', 'z', 'y', 'ccx']
@@ -35,6 +39,8 @@ class Circuit:
         self.has_rotations = False
         self.ancillas = 0
         self.cregs = {}
+        self.params = []  # ANGLE/PARAM EXTENSION: ordered, unique declared parameter names
+
     
     def depth(self):
         """
@@ -62,6 +68,15 @@ class Circuit:
         """
         self.circ.append([gate, angle, qubit])
         self.has_rotations = True
+
+    # ANGLE/PARAM EXTENSION
+    def add_param(self, name: str):
+        """
+        Registers a declared parameter name (order kept, duplicates ignored).
+        """
+        if name not in self.params:
+            self.params.append(name)
+
     
     def add_ccx(self,qubitc1: int,qubitc2: int, qubitr: int):
         """
@@ -112,6 +127,10 @@ class Circuit:
         # merge classical regs (taking max of sizes if duplicated names appear)
         for k, v in other.cregs.items():
             self.cregs[k] = max(self.cregs.get(k, 0), v)
+        # ANGLE/PARAM EXTENSION: union of declared parameters (equal names = same symbol)
+        for p in other.params:
+            self.add_param(p)
+
 
     def to_qasm(self):
         """
@@ -340,6 +359,30 @@ def get_angle(angle: str):
     except:
         raise Exception(angle, "is not supported")
 
+# ANGLE/PARAM EXTENSION: helpers for parameterised circuits (only used when `input` is declared)
+_input_decl_regex = re.compile(r'^\s*input\s+(?:float|angle)(?:\[\d+\])?\s+([^\W\d]\w*)\s*;?\s*$')
+_rotation_line_regex = re.compile(r'^\s*(rx|ry|rz)\s*\((.*)\)\s*([A-Za-z_]\w*\[\d+\])\s*;?\s*$')
+
+def get_input_name(raw_line: str):
+    """
+    ANGLE/PARAM EXTENSION: returns the parameter name of an `input float[64] name;` line.
+    """
+    m = _input_decl_regex.match(raw_line)
+    if not m:
+        raise Exception(raw_line.strip() + " is not a supported input declaration.")
+    return m.group(1)
+
+def split_rotation_line(raw_line: str):
+    """
+    ANGLE/PARAM EXTENSION: splits `rz(<expr with spaces>) q[0];` into (gate, expr, qubit-token).
+    Works on the raw line because the default token split breaks angles that contain spaces.
+    """
+    m = _rotation_line_regex.match(raw_line)
+    if not m:
+        raise Exception(raw_line.strip() + " undefined.")
+    return m.group(1), m.group(2), m.group(3)
+
+
 if_statement_regex = re.compile(r'^\(\s*(?P<creg>[A-Za-z_]\w*)(?:\[(?P<bit>\d+)\])?\s*==\s*(?P<val>\d+)\s*\)$')
 if_bit_true_regex = re.compile(r'^\(\s*(?P<creg>[A-Za-z_]\w*)\[(?P<bit>\d+)\]\s*\)$')
 if_bit_not_regex = re.compile(r'^\(\s*!\s*(?P<creg>[A-Za-z_]\w*)\[(?P<bit>\d+)\]\s*\)$')
@@ -385,11 +428,13 @@ def QASMparser(filename) -> Circuit:
     Parses a QASM file and returns a Circuit object.
     """
     qasm_list = []
+    raw_list = []  # ANGLE/PARAM EXTENSION: untokenised lines, parallel to qasm_list
     with open(filename,"r") as qasm:
         for line in qasm:
             qasm_list.append(line.rsplit())
+            raw_list.append(line)
     circuit = Circuit()
-    for line in qasm_list:
+    for line_idx, line in enumerate(qasm_list):  # ANGLE/PARAM EXTENSION: index to reach raw_list
         if len(line) == 0:
             continue
         gate = line[0]
@@ -438,6 +483,10 @@ def QASMparser(filename) -> Circuit:
             csize = int(reg[idx1+1:idx2])
             circuit.cregs[cname] = csize
             globals()[cname] = list(range(csize))
+
+        # ANGLE/PARAM EXTENSION: `input float[64] name;` declares a symbolic parameter
+        elif gate == 'input':
+            circuit.add_param(get_input_name(raw_list[line_idx]))
 
         elif gate.startswith('angle'):
             continue
@@ -519,6 +568,13 @@ def QASMparser(filename) -> Circuit:
                 qubitc2 = get_num(qubits[1])
                 qubitr = get_num(qubits[2])
             circuit.add_ccx(qubitc1, qubitc2, qubitr)
+
+        # ANGLE/PARAM EXTENSION: in a circuit that declares inputs, rotation angles are parsed
+        # exactly (Angle objects). Files without `input` never reach this branch.
+        elif circuit.params and gate[0:2] in RotationGates and '(' in gate:
+            rgate, raw_angle, qtok = split_rotation_line(raw_list[line_idx])
+            angle = get_param_arg(raw_angle, params=circuit.params)
+            circuit.add_rotation(rgate, angle, get_num(qtok))
 
         # rotation gates [need to add parameter]
 
