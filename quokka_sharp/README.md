@@ -33,7 +33,7 @@ cp config.example.json config.json
   "DEBUG": false,
   "TIMEOUT": 300,
   "ToolInvocation": "/path/to/gpmc -mode=1",
-  "GetResult": "exact.double.prec-sci.(.+?)\\nc s",
+  "GetResult": "exact.double.prec-sci.(.+?)\\\\nc s",
   "FPE": 1e-12
 }
 ```
@@ -44,7 +44,7 @@ cp config.example.json config.json
   "DEBUG": false,
   "TIMEOUT": 1,
   "ToolInvocation": "/path/to/ganak --mode=6",
-  "GetResult": "c s exact arb cpx (.+?)\\nc",
+  "GetResult": "c s exact arb cpx (.+?)\\\\nc",
   "FPE": 1e-12
 }
 ```
@@ -56,11 +56,20 @@ cp config.example.json config.json
   "TIMEOUT": 1000,
   "ToolInvocation": "/path/to/gpmc -mode=1",
   "D4ToolInvocation": "/path/to/d4maxT",
-  "GetResult": "exact.double.prec-sci.(.+?)\\nc s",
+  "GetResult": "exact.double.prec-sci.(.+?)\\\\nc s",
   "FPE": 1e-12,
   "Precision": 32
 }
 ```
+
+> **Note on `GetResult` escaping.** The solver's output is matched against
+> `str(result)`, the *repr* of the `(stdout, stderr)` tuple returned by
+> `Popen.communicate()`, in which a line break appears as the two characters
+> `\` + `n`, not as an actual newline. The regex must therefore match a
+> literal backslash, which takes four backslashes in JSON: `\\\\n` decodes to
+> the regex `\\n`, which matches `\n`. Writing `\\n` in JSON yields the regex
+> `\n` (a real newline), matches nothing, and raises
+> `MCError: Model counter produced no parseable result`.
 
 Set the environment variable before running anything:
 
