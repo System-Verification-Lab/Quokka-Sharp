@@ -21,7 +21,15 @@ class functionalities:
 		circuit1.append(circuit2)
 		basis = validate_basis(basis)
 		# Get CNF for the merged circuit (for computational base instaed of cliffordt, use `computational_basis = True`)
+		# ANGLE/PARAM EXTENSION: parametric circuits (QASM3 `input`) are normalised on the miter and need ganak mode 13
+		if circuit1.params:
+			if basis == "comp":
+				raise NotImplementedError("parametric circuits are only supported in the Pauli basis")
+			from .encoding.param_normalise import normalise
+			circuit1 = normalise(circuit1)
 		cnf = qk.encoding.QASM2CNF(circuit1, computational_basis = (basis == "comp"))
+		if circuit1.params and not (cnf.ganak and cnf.mode == 13):
+			raise ValueError("parametric circuits need ganak --mode=13 in the solver configuration")
 		# TODO: cnf.write_to_file("test.cnf") use this function to export CNF file before run the model counter.
   		# "id" or "2n"
 		return qk.CheckEquivalence(cnf, check = check, N = N, epsilon = epsilon)

@@ -6,6 +6,7 @@ from subprocess import PIPE, Popen
 import traceback
 import time, signal
 from .encoding.cnf import CNF
+from .encoding import laurent   # ANGLE/PARAM EXTENSION: exact Laurent-polynomial results (ganak mode 13)
 from .utils.utils import parse_wmc_result
 from .utils.timeout import timeout, TimeoutException
 from . import config as qc
@@ -185,16 +186,24 @@ def CheckEquivalence(cnf: 'CNF', cnf_file_root = tempfile.gettempdir(), check = 
             # N = 16
             while True:
                 procdict = {}
+                outfiles = {}   # ANGLE/PARAM EXTENSION
                 length = len(cnf_file_list)
                 for i in range(min(N, length)):
                     cnf_file = cnf_file_list[i]
-                    tool_file_command = tool_command + [cnf_file]
+                    # ANGLE/PARAM EXTENSION: ganak mode 13 needs the number of polynomial variables (z0..z_m)
+                    extra_args = ["--npolyvars", str(cnf.npolyvars)] if (cnf.ganak and cnf.mode == 13) else []
+                    tool_file_command = tool_command + extra_args + [cnf_file]
                     
                     if DEBUG: 
                         print(" ".join(tool_file_command))
                         
-                    p = Popen(tool_file_command, stdout= PIPE, stderr=PIPE, start_new_session=True)
+                    # ANGLE/PARAM EXTENSION: collect solver output in temp files instead of pipes. A pipe holds only ~64 KB; a
+                    # larger result (e.g. a big Laurent polynomial) blocks the solver on write while this loop merely polls
+                    # waitpid, so the run looked like a timeout.
+                    out_f, err_f = tempfile.TemporaryFile(), tempfile.TemporaryFile()
+                    p = Popen(tool_file_command, stdout=out_f, stderr=err_f, start_new_session=True)
                     procdict[p.pid] = p
+                    outfiles[p.pid] = (out_f, err_f)
                     
                 if len(procdict) == 0:
                     break
@@ -217,8 +226,15 @@ def CheckEquivalence(cnf: 'CNF', cnf_file_root = tempfile.gettempdir(), check = 
                         # Reaped an unrelated child process
                         continue
                     
-                    out, err = p.communicate()
-                    result = get_result(out, expected_prob, expected_abs_value, epsilon)
+                    out_f, err_f = outfiles.pop(pid)   # ANGLE/PARAM EXTENSION: read the solver output back from the temp files
+                    out_f.seek(0); err_f.seek(0)
+                    out, err = out_f.read(), err_f.read()
+                    out_f.close(); err_f.close()
+                    if cnf.ganak and cnf.mode == 13:
+                        # ANGLE/PARAM EXTENSION: exact comparison of the polynomial (mod z0^4 + 1) with the expected constant
+                        result = laurent.get_result_laurent(out, expected_prob, qc.CONFIG["GetResult"])
+                    else:
+                        result = get_result(out, expected_prob, expected_abs_value, epsilon)
 
                     if result != True:
                         # Early termination: kill all remaining subprocesses
