@@ -6,6 +6,7 @@ from decimal import Decimal
 from .qasm_parser import Circuit
 from .utils import rlist
 from .. import config as qc
+from .laurent import Poly, weight_to_poly   # ANGLE/PARAM EXTENSION: exact Laurent weights for ganak --mode=13
 
 DEBUG           = qc.CONFIG["DEBUG"]
 
@@ -270,6 +271,7 @@ class CNF:
         self.syn_gate_picking_vars_by_layer_and_gate = {}
         self.syn_gate_picking_vars = {}
         self.syn_projection_vars = set()
+        self.npolyvars = 1   # ANGLE/PARAM EXTENSION: number of polynomial variables z0..z_m for ganak --npolyvars (mode 13)
         #self.ganak = ganak # PATCH - Removed
         self._ganak_override = ganak          # PATCH None = derive from ToolInvocation 
 
@@ -683,7 +685,18 @@ class CNF:
         sign = "-" if im_part < 0 else "+"
         return f"c p weight {var} {re_part} {sign} {abs(im_part)}i 0\n"
 
+    # ANGLE/PARAM EXTENSION
+    @staticmethod
+    def _ganak13_weight_line(var, weight):
+        """Ganak mode 13 reads exact rationals / Laurent polynomials only (decimals are rejected by the solver)."""
+        if isinstance(weight, complex) and abs(weight.imag) > 1e-15:
+            raise NotImplementedError("complex weights (computational basis) are not supported in ganak mode 13")
+        return f"c p weight {var} {weight_to_poly(weight).as_str()} 0\n"
+
     def encode_weight(self, var, weight):
+        # ANGLE/PARAM EXTENSION: symbolic weights only make sense for ganak mode 13
+        if isinstance(weight, Poly) and not (self.ganak and self.mode == 13):
+            raise ValueError("symbolic (Laurent) weights need ganak --mode=13 in the solver configuration")
         # PATCH: ganak mode dispatch; gpmc and unknown solvers fall through unchanged
         if self.ganak:
             if self.mode == 6:
@@ -692,8 +705,8 @@ class CNF:
                 raise ValueError(
                     "ganak mode 7 supports real weights only (it silently drops imaginary parts); "
                     "this encoding has complex weights (e.g. T/S gates in the computational basis). Use --mode=6.")
-            if self.mode == 13:
-                raise NotImplementedError("ganak mode 13 weight encoding is not implemented")
+            if self.mode == 13:   # ANGLE/PARAM EXTENSION
+                return self._ganak13_weight_line(var, weight)
 
         # original behaviour (gpmc, ganak mode 7 with real weights, unknown) -- untouched
         is_complex = isinstance(weight, complex)
@@ -749,6 +762,9 @@ class CNF:
             from .pauli2cnf import pauli2cnf as to_CNF
 
         to_CNF.init(self)
+
+        # ANGLE/PARAM EXTENSION: z0 (= e^{i pi/4}) plus one z_j per symbolic parameter of a normalised circuit
+        self.npolyvars = max(self.npolyvars, 1 + len(getattr(circuit, 'sym_index', {})))
 
         for element in circuit.circ:
             if len(element) == 4 and element[3] == 'if':
