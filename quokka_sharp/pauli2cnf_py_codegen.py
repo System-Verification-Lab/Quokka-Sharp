@@ -65,33 +65,7 @@ def add_sqrt_half(func, prefix = ""):
     print(prefix+"        cnf.add_weight(U, _w_sqrt_half(cnf), 1)")
     to_py(	                  Equivalent(U, func), prefix)
 
-# ANGLE/PARAM EXTENSION ------------------------------------------------------------------------------------------
-# Expression emitted for the sqrt(1/2) weight inside SynLayer2CNF.  pauli2cnf_unweighted_py_codegen.py overrides it
-# with the plain Decimal expression, because its output file does not contain the symbolic helpers below.
-SQRT_HALF_EXPR = "_w_sqrt_half(cnf)"
-
-def add_symbolic_weight_helpers():
-    """Emit the helpers that turn rotation / T weights into Laurent polynomials for ganak --mode=13.
-    Numeric angles keep the exact old Decimal(math.cos/sin(theta)) weights, so numeric encodings are unchanged."""
-    print('''# ANGLE/PARAM EXTENSION: symbolic (mode 13) weights for normalised parametric circuits
-from .param_normalise import Sym
-from . import laurent
-
-def _w_cos(theta):
-    if isinstance(theta, Sym):
-        return laurent.cos_sym(theta)
-    return Decimal(math.cos(theta))
-
-def _w_sin(theta):
-    if isinstance(theta, Sym):
-        return laurent.sin_sym(theta)
-    return Decimal(math.sin(theta))
-
-def _w_sqrt_half(cnf):
-    if cnf.ganak and cnf.mode == 13:
-        return laurent.INV_SQRT2        # cos(pi/4) = (z0 + z0^-1)/2
-    return (Decimal(1) / Decimal(2)).sqrt()''')
-# ---------------------------------------------------------------------------------------------------------------
+HELPERS = '\n# ANGLE/PARAM EXTENSION: symbolic weights for normalised parametric circuits\n#   z-scheme (ganak --mode=13): z_j = exp(i beta_j), Laurent polynomials, see laurent.py\n#   x-scheme (ganak --mode=3):  x_j = tan(beta_j / 2), ordinary polynomials, see tangent.py\nfrom .param_normalise import Sym\nfrom . import laurent\nfrom . import tangent\n\ndef _x_scheme(cnf):\n    return cnf.ganak and cnf.mode == 3\n\ndef _w_cos(theta, cnf):\n    if isinstance(theta, Sym):\n        if _x_scheme(cnf):\n            return tangent.rot_weights(theta.index, theta.sign)["stay"]     # 1 - x^2   (common denominator 1 + x^2)\n        return laurent.cos_sym(theta)\n    return Decimal(math.cos(theta))\n\ndef _w_sin(theta, cnf):\n    if isinstance(theta, Sym):\n        if _x_scheme(cnf):\n            return tangent.rot_weights(theta.index, theta.sign)["flip"]     # sign * 2x\n        return laurent.sin_sym(theta)\n    return Decimal(math.sin(theta))\n\ndef _w_commute(cnf, var, theta):\n    """x-scheme only: the branch where the Pauli string commutes with the rotation axis carries 1 + x^2, so that every\n    history has the same denominator. It sits on the negative literal of the state variable that says \'commutes\'\n    (x[k] = 0 for RZ, z[k] = 0 for RX); add_weight multiplies it into any weight that variable already has."""\n    if isinstance(theta, Sym) and _x_scheme(cnf):\n        cnf.add_weight(var, 1, tangent.rot_weights(theta.index, theta.sign)["commute"])\n\ndef _w_sqrt_half(cnf):\n    if cnf.ganak and cnf.mode == 13:\n        return laurent.INV_SQRT2        # cos(pi/4) = (z0 + z0^-1)/2\n    if _x_scheme(cnf):\n        return tangent.T_WEIGHT         # (x0 - x0^3)/2 = 1/sqrt2 because x0^4 = -1\n    return (Decimal(1) / Decimal(2)).sqrt()\n\n# TODO: only RZ2CNF, RX2CNF, RY2CNF are relevant.\n'
 
 def main():
 
@@ -99,11 +73,7 @@ def main():
     print("import math")
     print("from decimal import Decimal, getcontext")
     print("getcontext().prec = 32")
-    print()
-    add_symbolic_weight_helpers()
-    print()
-    print("# TODO: only RZ2CNF, RX2CNF, RY2CNF are relevant.")
-    print()
+    print(HELPERS)
     print("class pauli2cnf:")
     print('''    \"\"\"
     This class contains the functions to convert a quantum circuit to CNF clauses in the Pauli basis.
@@ -404,12 +374,13 @@ def main():
     print()   
     print("        u1 = cnf.add_var()")
     print("        cnf.vars.UVar.append(u1)")
-    print("        cnf.add_weight(u1, _w_cos(theta), 1)")
+    print("        cnf.add_weight(u1, _w_cos(theta, cnf), 1)")
     to_py(	       Equivalent(u1, z[k] & ((x[k] & X) | (~x[k] & ~X))))
     print()   
     print("        u2 = cnf.add_var()")
     print("        cnf.vars.UVar.append(u2)")
-    print("        cnf.add_weight(u2, _w_sin(theta), 1)")
+    print("        cnf.add_weight(u2, _w_sin(theta, cnf), 1)")
+    print("        _w_commute(cnf, z[k], theta)")
     to_py(	       Equivalent(u2, z[k] & ((~x[k] & X) | (x[k] & ~X))))
     print()
     add_sign(z[k] & ~x[k] & X)
@@ -429,12 +400,13 @@ def main():
     print()
     print("        u1 = cnf.add_var()")
     print("        cnf.vars.UVar.append(u1)")
-    print("        cnf.add_weight(u1, _w_cos(theta), 1)")
+    print("        cnf.add_weight(u1, _w_cos(theta, cnf), 1)")
     to_py(	       Equivalent(u1, x[k] & (((z[k] & Z)) | (~z[k] & ~Z))))
     print()   
     print("        u2 = cnf.add_var()")
     print("        cnf.vars.UVar.append(u2)")
-    print("        cnf.add_weight(u2, _w_sin(theta), 1)")
+    print("        cnf.add_weight(u2, _w_sin(theta, cnf), 1)")
+    print("        _w_commute(cnf, x[k], theta)")
     to_py(	       Equivalent(u2, x[k] & (((~z[k] & Z)) | (z[k] & ~Z))))
     print()
     add_sign(x[k] & z[k] & ~Z)
@@ -680,7 +652,7 @@ def add_synthesis():
          for a in range(len(var_list)) for b in range(a+1, len(var_list))]
     ''')
 
-    print(('''
+    print('''
     def SynLayer2CNF(cnf, gate_set=set(), limit_gates=False, h_layer=False):
         """
         Add a synthesis layer to the CNF object, encoding all possible single- and two-qubit gates for each qubit.
@@ -729,7 +701,7 @@ def add_synthesis():
             if ENABLE_T:
                 U = [cnf.add_var() for _ in range(n)]
                 for k in range(n):
-                    cnf.add_weight(U[k], @SQRT_HALF@, 1)
+                    cnf.add_weight(U[k], _w_sqrt_half(cnf), 1)
 
         # Gate selectors (created only when allowed this layer)
         idg = [cnf.add_var(syn_gate_pick=True, Name='id', bits=[k]) for k in range(n)]
@@ -780,7 +752,7 @@ def add_synthesis():
 
         # For each qubit, encode the logic for all possible gates
         for k in range(n):
-    ''').replace("@SQRT_HALF@", SQRT_HALF_EXPR))
+    ''')
 
     to_py(I_r, prefix="    ")
     to_py(I_x, prefix="    ")
