@@ -1,4 +1,8 @@
 from pauli2cnf_py_codegen import *
+import pauli2cnf_py_codegen as _weighted
+
+# ANGLE/PARAM EXTENSION: the unweighted output has no symbolic helpers, so keep the plain Decimal sqrt(1/2) weight in its synthesis layer
+_weighted.SQRT_HALF_EXPR = "(Decimal(1) / Decimal(2)).sqrt()"
 
 def add_sign(func, prefix = ""):
     print(prefix+f"        # adding sign if {func}")

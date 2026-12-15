@@ -62,8 +62,36 @@ def add_sqrt_half(func, prefix = ""):
     print(prefix+f"        # adding sqrt_half if {func}")
     print(prefix+"        U = cnf.add_var()")
     print(prefix+"        cnf.vars.UVar.append(U)")
-    print(prefix+"        cnf.add_weight(U, (Decimal(1) / Decimal(2)).sqrt(), 1)")
+    print(prefix+"        cnf.add_weight(U, _w_sqrt_half(cnf), 1)")
     to_py(	                  Equivalent(U, func), prefix)
+
+# ANGLE/PARAM EXTENSION ------------------------------------------------------------------------------------------
+# Expression emitted for the sqrt(1/2) weight inside SynLayer2CNF.  pauli2cnf_unweighted_py_codegen.py overrides it
+# with the plain Decimal expression, because its output file does not contain the symbolic helpers below.
+SQRT_HALF_EXPR = "_w_sqrt_half(cnf)"
+
+def add_symbolic_weight_helpers():
+    """Emit the helpers that turn rotation / T weights into Laurent polynomials for ganak --mode=13.
+    Numeric angles keep the exact old Decimal(math.cos/sin(theta)) weights, so numeric encodings are unchanged."""
+    print('''# ANGLE/PARAM EXTENSION: symbolic (mode 13) weights for normalised parametric circuits
+from .param_normalise import Sym
+from . import laurent
+
+def _w_cos(theta):
+    if isinstance(theta, Sym):
+        return laurent.cos_sym(theta)
+    return Decimal(math.cos(theta))
+
+def _w_sin(theta):
+    if isinstance(theta, Sym):
+        return laurent.sin_sym(theta)
+    return Decimal(math.sin(theta))
+
+def _w_sqrt_half(cnf):
+    if cnf.ganak and cnf.mode == 13:
+        return laurent.INV_SQRT2        # cos(pi/4) = (z0 + z0^-1)/2
+    return (Decimal(1) / Decimal(2)).sqrt()''')
+# ---------------------------------------------------------------------------------------------------------------
 
 def main():
 
@@ -71,6 +99,10 @@ def main():
     print("import math")
     print("from decimal import Decimal, getcontext")
     print("getcontext().prec = 32")
+    print()
+    add_symbolic_weight_helpers()
+    print()
+    print("# TODO: only RZ2CNF, RX2CNF, RY2CNF are relevant.")
     print()
     print("class pauli2cnf:")
     print('''    \"\"\"
@@ -372,12 +404,12 @@ def main():
     print()   
     print("        u1 = cnf.add_var()")
     print("        cnf.vars.UVar.append(u1)")
-    print("        cnf.add_weight(u1, Decimal(math.cos(theta)), 1)")
+    print("        cnf.add_weight(u1, _w_cos(theta), 1)")
     to_py(	       Equivalent(u1, z[k] & ((x[k] & X) | (~x[k] & ~X))))
     print()   
     print("        u2 = cnf.add_var()")
     print("        cnf.vars.UVar.append(u2)")
-    print("        cnf.add_weight(u2, Decimal(math.sin(theta)), 1)")
+    print("        cnf.add_weight(u2, _w_sin(theta), 1)")
     to_py(	       Equivalent(u2, z[k] & ((~x[k] & X) | (x[k] & ~X))))
     print()
     add_sign(z[k] & ~x[k] & X)
@@ -397,12 +429,12 @@ def main():
     print()
     print("        u1 = cnf.add_var()")
     print("        cnf.vars.UVar.append(u1)")
-    print("        cnf.add_weight(u1, Decimal(math.cos(theta)), 1)")
+    print("        cnf.add_weight(u1, _w_cos(theta), 1)")
     to_py(	       Equivalent(u1, x[k] & (((z[k] & Z)) | (~z[k] & ~Z))))
     print()   
     print("        u2 = cnf.add_var()")
     print("        cnf.vars.UVar.append(u2)")
-    print("        cnf.add_weight(u2, Decimal(math.sin(theta)), 1)")
+    print("        cnf.add_weight(u2, _w_sin(theta), 1)")
     to_py(	       Equivalent(u2, x[k] & (((~z[k] & Z)) | (z[k] & ~Z))))
     print()
     add_sign(x[k] & z[k] & ~Z)
@@ -648,7 +680,7 @@ def add_synthesis():
          for a in range(len(var_list)) for b in range(a+1, len(var_list))]
     ''')
 
-    print('''
+    print(('''
     def SynLayer2CNF(cnf, gate_set=set(), limit_gates=False, h_layer=False):
         """
         Add a synthesis layer to the CNF object, encoding all possible single- and two-qubit gates for each qubit.
@@ -697,7 +729,7 @@ def add_synthesis():
             if ENABLE_T:
                 U = [cnf.add_var() for _ in range(n)]
                 for k in range(n):
-                    cnf.add_weight(U[k], (Decimal(1) / Decimal(2)).sqrt(), 1)
+                    cnf.add_weight(U[k], @SQRT_HALF@, 1)
 
         # Gate selectors (created only when allowed this layer)
         idg = [cnf.add_var(syn_gate_pick=True, Name='id', bits=[k]) for k in range(n)]
@@ -748,7 +780,7 @@ def add_synthesis():
 
         # For each qubit, encode the logic for all possible gates
         for k in range(n):
-    ''')
+    ''').replace("@SQRT_HALF@", SQRT_HALF_EXPR))
 
     to_py(I_r, prefix="    ")
     to_py(I_x, prefix="    ")
