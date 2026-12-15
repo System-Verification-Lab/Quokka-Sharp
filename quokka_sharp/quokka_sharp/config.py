@@ -23,7 +23,7 @@ DEFAULT_CONFIG = {
 
 def load_config():
     config_path = os.getenv("QUOKKA_CONFIG", None)
-    
+
     if config_path and os.path.isfile(config_path):
         try:
             with open(config_path, "r") as f:
@@ -31,7 +31,7 @@ def load_config():
                 return {**DEFAULT_CONFIG, **user_config}
         except Exception as e:
             raise RuntimeError(f"Failed to load config file: {e}")
-    
+
     return DEFAULT_CONFIG
 
 CONFIG = load_config()
@@ -48,8 +48,9 @@ def reload_config():
 
 # PATCH (All Below)
 SolverInfo = namedtuple("SolverInfo", ["name", "mode", "ganak"])
-GANAK_MODES = {6, 7, 13}      # 6 = complex float, 7 = real float, 13 = Laurent (not implemented yet)
-# TODO: mode 13 is accepted here but encode_weight does not support it yet
+GANAK_MODES = {3, 6, 7, 13}
+      # 3 = ordinary polynomials over the rationals (tangent scheme x_j = tan(beta_j/2)),
+      # 6 = complex float, 7 = real float, 13 = Laurent polynomials (z-scheme z_j = exp(i beta_j))
 
 @lru_cache(maxsize=None)
 def _parse_tool_invocation(inv: str) -> SolverInfo:
@@ -83,6 +84,3 @@ def debug_solver(override=None): #NOTE: used for debugging purposes, has been co
         print(f"DEBUG - GANAK={ganak} (solver={info.name}, mode={info.mode}, override={override})")
     except ValueError as e:
         print(f"DEBUG - invalid ToolInvocation: {e}")
-
-
-
