@@ -3,23 +3,42 @@ import math
 from decimal import Decimal, getcontext
 getcontext().prec = 32
 
-# ANGLE/PARAM EXTENSION: symbolic (mode 13) weights for normalised parametric circuits
+# ANGLE/PARAM EXTENSION: symbolic weights for normalised parametric circuits
+#   z-scheme (ganak --mode=13): z_j = exp(i beta_j), Laurent polynomials, see laurent.py
+#   x-scheme (ganak --mode=3):  x_j = tan(beta_j / 2), ordinary polynomials, see tangent.py
 from .param_normalise import Sym
 from . import laurent
+from . import tangent
 
-def _w_cos(theta):
+def _x_scheme(cnf):
+    return cnf.ganak and cnf.mode == 3
+
+def _w_cos(theta, cnf):
     if isinstance(theta, Sym):
+        if _x_scheme(cnf):
+            return tangent.rot_weights(theta.index, theta.sign)["stay"]     # 1 - x^2   (common denominator 1 + x^2)
         return laurent.cos_sym(theta)
     return Decimal(math.cos(theta))
 
-def _w_sin(theta):
+def _w_sin(theta, cnf):
     if isinstance(theta, Sym):
+        if _x_scheme(cnf):
+            return tangent.rot_weights(theta.index, theta.sign)["flip"]     # sign * 2x
         return laurent.sin_sym(theta)
     return Decimal(math.sin(theta))
+
+def _w_commute(cnf, var, theta):
+    """x-scheme only: the branch where the Pauli string commutes with the rotation axis carries 1 + x^2, so that every
+    history has the same denominator. It sits on the negative literal of the state variable that says 'commutes'
+    (x[k] = 0 for RZ, z[k] = 0 for RX); add_weight multiplies it into any weight that variable already has."""
+    if isinstance(theta, Sym) and _x_scheme(cnf):
+        cnf.add_weight(var, 1, tangent.rot_weights(theta.index, theta.sign)["commute"])
 
 def _w_sqrt_half(cnf):
     if cnf.ganak and cnf.mode == 13:
         return laurent.INV_SQRT2        # cos(pi/4) = (z0 + z0^-1)/2
+    if _x_scheme(cnf):
+        return tangent.T_WEIGHT         # (x0 - x0^3)/2 = 1/sqrt2 because x0^4 = -1
     return (Decimal(1) / Decimal(2)).sqrt()
 
 # TODO: only RZ2CNF, RX2CNF, RY2CNF are relevant.
@@ -496,7 +515,7 @@ class pauli2cnf:
 
         u1 = cnf.add_var()
         cnf.vars.UVar.append(u1)
-        cnf.add_weight(u1, _w_cos(theta), 1)
+        cnf.add_weight(u1, _w_cos(theta, cnf), 1)
         # Equivalent(u1, z[k] & ((X & x[k]) | (~X & ~x[k])))
         cnf.add_clause([-u1,  z[k]])
         cnf.add_clause([ X, -u1, -x[k]])
@@ -506,7 +525,8 @@ class pauli2cnf:
 
         u2 = cnf.add_var()
         cnf.vars.UVar.append(u2)
-        cnf.add_weight(u2, _w_sin(theta), 1)
+        cnf.add_weight(u2, _w_sin(theta, cnf), 1)
+        _w_commute(cnf, z[k], theta)
         # Equivalent(u2, z[k] & ((X & ~x[k]) | (x[k] & ~X)))
         cnf.add_clause([-u2,  z[k]])
         cnf.add_clause([ X, -u2,  x[k]])
@@ -539,7 +559,7 @@ class pauli2cnf:
 
         u1 = cnf.add_var()
         cnf.vars.UVar.append(u1)
-        cnf.add_weight(u1, _w_cos(theta), 1)
+        cnf.add_weight(u1, _w_cos(theta, cnf), 1)
         # Equivalent(u1, x[k] & ((Z & z[k]) | (~Z & ~z[k])))
         cnf.add_clause([-u1,  x[k]])
         cnf.add_clause([ Z, -u1, -z[k]])
@@ -549,7 +569,8 @@ class pauli2cnf:
 
         u2 = cnf.add_var()
         cnf.vars.UVar.append(u2)
-        cnf.add_weight(u2, _w_sin(theta), 1)
+        cnf.add_weight(u2, _w_sin(theta, cnf), 1)
+        _w_commute(cnf, x[k], theta)
         # Equivalent(u2, x[k] & ((Z & ~z[k]) | (z[k] & ~Z)))
         cnf.add_clause([-u2,  x[k]])
         cnf.add_clause([ Z, -u2,  z[k]])
