@@ -7,6 +7,7 @@ import traceback
 import time, signal
 from .encoding.cnf import CNF
 from .encoding import laurent   # ANGLE/PARAM EXTENSION: exact Laurent-polynomial results (ganak mode 13)
+from .encoding import poly, tangent   # ANGLE/PARAM EXTENSION: exact polynomial results (ganak mode 3, tangent scheme)
 from .utils.utils import parse_wmc_result
 from .utils.timeout import timeout, TimeoutException
 from . import config as qc
@@ -24,7 +25,7 @@ class InvalidProcessNumException(Exception):
 
 
 def get_result(result, expected_prob, sqaure, epsilon):
-    
+
     """
     Analyse the weighted model counting result to decide the circuits are equivalent or not:
     if the result matches the expected probablity then the circuits are equivalent otherwise they are not.
@@ -35,7 +36,7 @@ def get_result(result, expected_prob, sqaure, epsilon):
     Returns:
         True if the circuits are equivalent otherwise False
     """
-    
+
     # Global constants from config
     DEBUG           = qc.CONFIG["DEBUG"]
     FPE             = qc.CONFIG["FPE"]
@@ -48,6 +49,24 @@ def get_result(result, expected_prob, sqaure, epsilon):
         return True
     else:
         return False
+
+def get_result_tangent(result, cnf, expected):
+    """
+    ANGLE/PARAM EXTENSION (ganak mode 3, tangent scheme): exact decision for the symbolic checks.
+    The solver returns the numerator N(x) of the miter's count; the circuits are equivalent for all parameter
+    values iff N = c * prod_j (1 + x_j^2)^M_j, where M_j is the number of rotation gates with symbol j and c is the
+    constant the numeric flow expects for the same check (4^n cyclic, 2n cyclic_linear, 3^n cyclic_noY, 1 per file for linear).
+    Args:
+        result    :  the output of ganak --mode=3 (bytes or str)
+        cnf       :  the encoded CNF object (gives n and the normalised miter circuit)
+        expected  :  the constant c (expected_prob of CheckEquivalence)
+    Returns:
+        True if the circuits are equivalent for all parameter values otherwise False
+    """
+    reduced = poly.reduce_stream(poly.poly_text(result, poly.MARKER_POLY), "x")
+    counts = tangent.count_sym_gates(cnf.circuit.circ)
+    if qc.CONFIG["DEBUG"]: print("mode 3: terms =", len(reduced), " M_j =", counts, " c =", expected)
+    return tangent.decide_tangent(reduced, counts, cnf.n, scale=int(expected))
 
 def basis(i, Z_or_X, cnf:'CNF', cnf_file_root):
     """
@@ -107,6 +126,11 @@ def CheckEquivalence(cnf: 'CNF', cnf_file_root = tempfile.gettempdir(), check = 
 
     getcontext().prec = precision
 
+    # ANGLE/PARAM EXTENSION: the tangent scheme (ganak --mode=3) decides N = c * D exactly for every check type
+    # (c = 4^n cyclic, 2n cyclic_linear, 3^n cyclic_noY, 1 per file for linear); it works on the Pauli basis only
+    if cnf.ganak and cnf.mode == 3 and cnf.computational_basis:
+        raise ValueError("ganak --mode=3 (symbolic, tangent scheme) supports the Pauli basis only")
+
     def kill_all_groups(procdict, sig):
         for p in list(procdict.values()):
             try:
@@ -120,8 +144,8 @@ def CheckEquivalence(cnf: 'CNF', cnf_file_root = tempfile.gettempdir(), check = 
                 p.communicate(timeout=0.2)
             except Exception:
                 pass
-    
-    
+
+
     if DEBUG: print()
     if DEBUG: print(f"comp: {cnf.computational_basis}, check: {check}")
 
@@ -190,13 +214,13 @@ def CheckEquivalence(cnf: 'CNF', cnf_file_root = tempfile.gettempdir(), check = 
                 length = len(cnf_file_list)
                 for i in range(min(N, length)):
                     cnf_file = cnf_file_list[i]
-                    # ANGLE/PARAM EXTENSION: ganak mode 13 needs the number of polynomial variables (z0..z_m)
-                    extra_args = ["--npolyvars", str(cnf.npolyvars)] if (cnf.ganak and cnf.mode == 13) else []
+                    # ANGLE/PARAM EXTENSION: ganak modes 13 (z0..z_m) and 3 (x0..x_m) need the number of polynomial variables
+                    extra_args = ["--npolyvars", str(cnf.npolyvars)] if (cnf.ganak and cnf.mode in (3, 13)) else []
                     tool_file_command = tool_command + extra_args + [cnf_file]
-                    
+
                     if DEBUG: 
                         print(" ".join(tool_file_command))
-                        
+
                     # ANGLE/PARAM EXTENSION: collect solver output in temp files instead of pipes. A pipe holds only ~64 KB; a
                     # larger result (e.g. a big Laurent polynomial) blocks the solver on write while this loop merely polls
                     # waitpid, so the run looked like a timeout.
@@ -204,16 +228,16 @@ def CheckEquivalence(cnf: 'CNF', cnf_file_root = tempfile.gettempdir(), check = 
                     p = Popen(tool_file_command, stdout=out_f, stderr=err_f, start_new_session=True)
                     procdict[p.pid] = p
                     outfiles[p.pid] = (out_f, err_f)
-                    
+
                 if len(procdict) == 0:
                     break
-                
+
                 while procdict:
                     # Enforce a single shared timeout for all subprocesses
                     if time.monotonic() > deadline:
                         cleanup()
                         return "TIMEOUT"
-                    
+
                     #  Non-blocking wait: allows periodic timeout checks
                     pid, _ = os.waitpid(-1, os.WNOHANG)
                     if pid == 0:
@@ -221,11 +245,11 @@ def CheckEquivalence(cnf: 'CNF', cnf_file_root = tempfile.gettempdir(), check = 
                         time.sleep(0.05)
                         continue
                     p = procdict.get(pid)
-                    
+
                     if p is None:
                         # Reaped an unrelated child process
                         continue
-                    
+
                     out_f, err_f = outfiles.pop(pid)   # ANGLE/PARAM EXTENSION: read the solver output back from the temp files
                     out_f.seek(0); err_f.seek(0)
                     out, err = out_f.read(), err_f.read()
@@ -233,6 +257,9 @@ def CheckEquivalence(cnf: 'CNF', cnf_file_root = tempfile.gettempdir(), check = 
                     if cnf.ganak and cnf.mode == 13:
                         # ANGLE/PARAM EXTENSION: exact comparison of the polynomial (mod z0^4 + 1) with the expected constant
                         result = laurent.get_result_laurent(out, expected_prob, qc.CONFIG["GetResult"])
+                    elif cnf.ganak and cnf.mode == 3:
+                        # ANGLE/PARAM EXTENSION: exact comparison of the numerator polynomial with c * prod (1 + x_j^2)^M_j
+                        result = get_result_tangent(out, cnf, expected_prob)
                     else:
                         result = get_result(out, expected_prob, expected_abs_value, epsilon)
 
@@ -240,7 +267,7 @@ def CheckEquivalence(cnf: 'CNF', cnf_file_root = tempfile.gettempdir(), check = 
                         # Early termination: kill all remaining subprocesses
                         cleanup()
                         return result
-                    
+
                     procdict.pop(pid, None)
 
                 if length > N:
