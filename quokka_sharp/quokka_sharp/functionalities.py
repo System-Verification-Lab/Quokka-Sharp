@@ -8,7 +8,7 @@ class functionalities:
 		:param qasmfile1: Path to the first QASM file.
 		:param qasmfile2: Path to the second QASM file.
 		:param basis: The basis to use for the comparison, either "comp" for computational basis or "pauli" for Pauli basis.
-		:param check: The type of check to use, either "cyclic", "linear", or "cyclic_linear". Must be "cyclic" if basis is "comp".
+		:param check: The type of check to use, either "cyclic", "linear", "cyclic_linear" or "cyclic_noY". Must be "cyclic" if basis is "comp". All of them work in the numeric mode (6) and in both symbolic modes (13 and 3).
 		:param N: The number of parallel calles to the WMC, relevant only if check is "linear".
 		:return: Boolean indicating whether the two circuits are equivalent.
 		"""
@@ -21,17 +21,17 @@ class functionalities:
 		circuit1.append(circuit2)
 		basis = validate_basis(basis)
 		# Get CNF for the merged circuit (for computational base instaed of cliffordt, use `computational_basis = True`)
-		# ANGLE/PARAM EXTENSION: parametric circuits (QASM3 `input`) are normalised on the miter and need ganak mode 13
+		# ANGLE/PARAM EXTENSION: parametric circuits (QASM3 `input`) are normalised on the miter and need ganak mode 13 (Laurent, z-scheme) or mode 3 (tangent, x-scheme)
 		if circuit1.params:
 			if basis == "comp":
 				raise NotImplementedError("parametric circuits are only supported in the Pauli basis")
 			from .encoding.param_normalise import normalise
 			circuit1 = normalise(circuit1)
 		cnf = qk.encoding.QASM2CNF(circuit1, computational_basis = (basis == "comp"))
-		if circuit1.params and not (cnf.ganak and cnf.mode == 13):
-			raise ValueError("parametric circuits need ganak --mode=13 in the solver configuration")
+		if circuit1.params and not (cnf.ganak and cnf.mode in (3, 13)):
+			raise ValueError("parametric circuits need ganak --mode=13 (Laurent) or --mode=3 (tangent) in the solver configuration")
 		# TODO: cnf.write_to_file("test.cnf") use this function to export CNF file before run the model counter.
-  		# "id" or "2n"
+		# "id" or "2n"
 		return qk.CheckEquivalence(cnf, check = check, N = N, epsilon = epsilon)
 	
 	def sim(qasmfile, basis, measurement): 
@@ -45,7 +45,7 @@ class functionalities:
 		# Parse the circuit
 		circuit1 = qk.encoding.QASMparser(qasmfile)
 		basis = validate_basis(basis)
- 		# Encode the circuit
+		# Encode the circuit
 		cnf = qk.encoding.QASM2CNF(circuit1, computational_basis = (basis == "comp"))
 		cnf.leftProjectAllZero()
 		cnf.add_measurement(measurement)
@@ -72,7 +72,7 @@ class functionalities:
 		cnf = qk.encoding.QASM2CNF(circuit, computational_basis = (basis == "comp"))
 
 		return qk.Synthesis(cnf, onehot_xz = cyc_lin_encoding, fidelity_threshold = fid, cnf_file_root=files_root, gate_set=gate_set)
-        
+
 	def verify(qasmfile, basis, precons, postcons): 
 		"""
 		Verify a quantum circuit given in QASM format against preconditions and postconditions.
@@ -87,7 +87,7 @@ class functionalities:
 		circuit = qk.encoding.QASMparser(qasmfile)
 		basis = validate_basis(basis)
 		
-  		# Get CNF for the merged circuit (for computational base instaed of cliffordt, use `computational_basis = True`)
+		# Get CNF for the merged circuit (for computational base instaed of cliffordt, use `computational_basis = True`)
 		cnf = qk.encoding.QASM2CNF(circuit, computational_basis = (basis == "comp"))
 		# "id" or "2n"
 		res = qk.Verify(cnf, precons, postcons)
