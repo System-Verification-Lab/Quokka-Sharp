@@ -6,7 +6,7 @@ from decimal import Decimal
 from .qasm_parser import Circuit
 from .utils import rlist
 from .. import config as qc
-from .laurent import Poly, weight_to_poly   # ANGLE/PARAM EXTENSION: exact Laurent weights for ganak --mode=13
+from .poly import Poly, weight_to_poly   # ANGLE/PARAM EXTENSION: exact polynomial weights for ganak --mode=13 (Laurent) and --mode=3 (ordinary)
 
 DEBUG           = qc.CONFIG["DEBUG"]
 
@@ -693,10 +693,18 @@ class CNF:
             raise NotImplementedError("complex weights (computational basis) are not supported in ganak mode 13")
         return f"c p weight {var} {weight_to_poly(weight).as_str()} 0\n"
 
+    # ANGLE/PARAM EXTENSION
+    @staticmethod
+    def _ganak3_weight_line(var, weight):
+        """Ganak mode 3 reads exact rationals / ordinary polynomials in x0..xm ('^' exponents, no negative exponents)."""
+        if isinstance(weight, complex) and abs(weight.imag) > 1e-15:
+            raise NotImplementedError("complex weights (computational basis) are not supported in ganak mode 3")
+        return f"c p weight {var} {weight_to_poly(weight).as_str(var='x', nonneg=True)} 0\n"
+
     def encode_weight(self, var, weight):
-        # ANGLE/PARAM EXTENSION: symbolic weights only make sense for ganak mode 13
-        if isinstance(weight, Poly) and not (self.ganak and self.mode == 13):
-            raise ValueError("symbolic (Laurent) weights need ganak --mode=13 in the solver configuration")
+        # ANGLE/PARAM EXTENSION: symbolic weights only make sense for ganak mode 13 (Laurent, z-scheme) or mode 3 (x-scheme)
+        if isinstance(weight, Poly) and not (self.ganak and self.mode in (3, 13)):
+            raise ValueError("symbolic weights need ganak --mode=13 (Laurent, z-scheme) or --mode=3 (x-scheme) in the solver configuration")
         # PATCH: ganak mode dispatch; gpmc and unknown solvers fall through unchanged
         if self.ganak:
             if self.mode == 6:
@@ -707,6 +715,8 @@ class CNF:
                     "this encoding has complex weights (e.g. T/S gates in the computational basis). Use --mode=6.")
             if self.mode == 13:   # ANGLE/PARAM EXTENSION
                 return self._ganak13_weight_line(var, weight)
+            if self.mode == 3:    # ANGLE/PARAM EXTENSION
+                return self._ganak3_weight_line(var, weight)
 
         # original behaviour (gpmc, ganak mode 7 with real weights, unknown) -- untouched
         is_complex = isinstance(weight, complex)
