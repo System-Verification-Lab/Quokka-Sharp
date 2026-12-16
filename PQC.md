@@ -1,29 +1,40 @@
-# PQC: equivalence checking of parametric circuits (Quokka-Sharp, branch `PQC`)
+# PQC branch: equivalence checking of parameterised circuits
 
-A short user guide for the parametric extension. It assumes you have read the main `README.md` (installation of the library, solvers, `QUOKKA_CONFIG`). This page only covers what is new.
+This branch extends Quokka-Sharp so that two **parameterised** circuits can be checked for equivalence **for all parameter values at once**, with exact arithmetic, using Ganak's polynomial modes. The numeric flow (every angle a number) is unchanged.
 
-**What it does.** `functionalities.eq` can now decide whether two circuits that contain *symbolic* rotation angles are equivalent **for all parameter values at once**, using Ganak's mode 13 (multivariate Laurent polynomials over the rationals). The numeric flow (Ganak mode 6) is unchanged.
+There are three ways to run the equivalence checker. They are selected **only** by the `ToolInvocation` of the solver configuration; the Python call is always `qk.functionalities.eq(...)`.
 
-**What it does not do (yet).** Pauli basis only; only `rx`, `ry`, `rz` can be parametric; angle constants must be multiples of $\pi/4$; no float rotation angles in mode 13; `cyclic` is the only check type tested for parametric circuits; GPMC has not been tested with this extension.
+| | **mode 6** | **mode 13** | **mode 3** |
+|---|---|---|---|
+| Ganak counts with | complex floating point | multivariate **Laurent** polynomials over $\mathbb{Q}$ | multivariate **ordinary** polynomials over $\mathbb{Q}$ |
+| Circuits | numeric angles | parametric (QASM3 `input`) | parametric (QASM3 `input`) |
+| Variables | none | $z_0=e^{i\pi/4}$, $z_j=e^{i\beta_j}$ | $x_0=e^{i\pi/4}$, $x_j=\tan(\beta_j/2)$ |
+| Weights | complex decimals | $\cos\beta=\frac{z+z^{-1}}{2}$, $\sin\beta=\frac{-i}{2}(z-z^{-1})$, $\frac1{\sqrt2}=\frac{z_0+z_0^{-1}}{2}$ | $\cos\beta=\frac{1-x^2}{1+x^2}$, $\sin\beta=\frac{2x}{1+x^2}$ (common denominator), $\frac1{\sqrt2}=\frac{x_0-x_0^3}{2}$ |
+| Result line | `c s exact quadruple float` | `c s exact laurent` | `c s exact poly` |
+| `--npolyvars` | no | yes, added automatically | yes, added automatically |
+| Verdict | $\lvert\text{count}-c\rvert<$ tolerance | polynomial reduced mod $z_0^4+1$ equals the constant $c$, **exactly** | polynomial reduced mod $x_0^4+1$ equals $c\prod_j(1+x_j^2)^{M_j}$, **exactly** |
+| Check types | `cyclic`, `cyclic_linear`, `cyclic_noY`, `linear` | all four | all four |
+| Basis | Pauli and computational | Pauli | Pauli |
+
+The constant $c$ is the value the numeric flow expects for the same check: $4^n$ (`cyclic`), $2n$ (`cyclic_linear`), $3^n$ (`cyclic_noY`), and $1$ for each of the $2n$ files of `linear`. $M_j$ is the number of rotation gates with parameter $j$ in the miter $C_1\cdot C_2^\dagger$.
+
+Modes 13 and 3 give the same verdicts. Mode 3 is the more compact one: for an equivalent pair it returns exactly $\prod_j(M_j+1)$ terms after reduction (and already in the raw output when there are no T gates), which is the size of the answer itself.
 
 ---
 
-## 1. Requirements
+## 1. Setup
 
-| Need | Notes |
-|---|---|
-| Quokka-Sharp from the `PQC` branch | reinstall after pulling: `pip install ./quokka_sharp --force-reinstall` |
-| A Ganak build with `--mode=13` and `--npolyvars` | tested with Ganak v2.10.1; check with `ganak --help`. The 2.4.4 release linked in the main README was not tested with this extension |
-| `numpy` | only for the oracle in the example notebook |
-| `qiskit` | optional (one cross-check cell in the notebook) |
-| `sympy` | only if you regenerate `pauli2cnf.py` (see section 8) |
+You need **Ganak v2.10.1** (the version modes 3 and 13 were developed and tested on) and the Python package. Everything below uses one JSON file per mode. Point `QUOKKA_CONFIG` at the file you want before importing the package, or switch at run time:
 
-## 2. Two configuration files
+```python
+import os
+os.environ["QUOKKA_CONFIG"] = "/path/to/config_m3.json"
+import quokka_sharp as qk
+import quokka_sharp.config as qc
+qc.reload_config()            # re-read the file after changing QUOKKA_CONFIG
+```
 
-The solver mode is chosen **purely by the config file**. Keep one file per mode and point `QUOKKA_CONFIG` at the one you want.
-
-`config.json` (numeric, mode 6):
-
+**Mode 6** (numeric):
 ```json
 {
   "DEBUG": false,
@@ -34,122 +45,167 @@ The solver mode is chosen **purely by the config file**. Keep one file per mode 
 }
 ```
 
-`config_m13.json` (parametric, mode 13):
-
+**Mode 13** (Laurent polynomials, z-scheme):
 ```json
 {
   "DEBUG": false,
-  "TIMEOUT": 120,
+  "TIMEOUT": 300,
   "ToolInvocation": "/path/to/ganak --mode=13 --verb=0",
   "GetResult": "c s exact laurent (.+?)\\\\nc",
   "FPE": 1e-06
 }
 ```
 
-* `--verb=0` is important: it keeps Ganak's output small. Do **not** add `--npolyvars` to the file; `eq.py` appends `--npolyvars N` itself (`N = 1 + number of parameters`).
-* In mode 13 the `GetResult` regex is not used any more (the result line is located directly); the key is kept for compatibility. The JSON escaping note in the main README still applies to mode 6 (four backslashes).
-* `TIMEOUT` is in seconds and covers CNF writing plus the solver. Large parametric miters need more than the default (see section 6).
-
-Select a configuration **before** importing `quokka_sharp`:
-
-```bash
-export QUOKKA_CONFIG=/path/to/config_m13.json
+**Mode 3** (ordinary polynomials, tangent scheme):
+```json
+{
+  "DEBUG": false,
+  "TIMEOUT": 300,
+  "ToolInvocation": "/path/to/ganak --mode=3 --verb=0",
+  "GetResult": "c s exact poly (.+?)\\\\nc",
+  "FPE": 1e-06
+}
 ```
 
-Inside a notebook you can also switch at run time:
+Notes:
 
-```python
-import os, quokka_sharp.config as qc
-os.environ["QUOKKA_CONFIG"] = "/path/to/config_m13.json"
-qc.reload_config()
-print(qc.CONFIG["ToolInvocation"], qc.solver_info().mode)   # should say mode 13
+* **Do not** put `--npolyvars` into `ToolInvocation`: `eq.py` appends `--npolyvars N` (N = 1 + number of parameters) for every CNF it writes.
+* `GetResult` is only used by the numeric flow. The symbolic modes locate the result line themselves; the entry is kept so the three files look alike.
+* `config.py` accepts the Ganak modes `3, 6, 7, 13`; any other mode raises `ValueError: Unsupported ganak mode`.
+* `TIMEOUT` is the time budget of one `eq(...)` call (seconds). A call that exceeds it returns the string `"TIMEOUT"` and leaves no solver process behind.
+
+---
+
+## 2. Writing parametric circuits
+
+Parameters are QASM3 `input` declarations; only `rx`, `ry` and `rz` take angles.
+
 ```
-
-## 3. Writing parametric circuits
-
-Parameters are declared as QASM3 `input` variables and used in `rx`/`ry`/`rz` angles:
-
-```qasm
 OPENQASM 3.0;
 include "stdgates.inc";
 input float[64] _t_0_;
 input float[64] _t_1_;
 qubit[2] q;
 ry(_t_0_) q[0];
-rz(2*_t_1_ - _t_0_/2 + pi/4) q[1];
+rz(_t_1_/2) q[1];
 cx q[0], q[1];
+rz(_t_0_ + pi/4) q[1];
 ```
 
-Rules:
+* An angle is an **exact affine expression**: rational multiples of declared parameters, plus a rational multiple of $\pi$, plus a constant. Examples: `_t_0_`, `-_t_0_`, `_t_0_/2`, `2*_t_0_ - _t_1_/2`, `(_t_0_ + pi/4)/2`.
+* The constant part must be a multiple of $\pi/4$: it is turned into Clifford+T gates (`rz(t + pi/4)` gets a `t`). Anything else raises `NormaliseError`; nothing is approximated silently.
+* **Parameters are matched by name** across the two circuits. A copy of a circuit with renamed parameters is a different function of different variables, and the check answers `False`.
+* A circuit without `input` lines goes through the unchanged numeric code path, with float angles. Float angles are **not** allowed in modes 13 and 3 (they cannot be exact weights); `eq()` prints the reason and returns `"ERROR - unknown error"`.
+* Everything except `rx`/`ry`/`rz` is parsed as before; only these three rotations carry (possibly symbolic) angles.
 
-* **Parameters are matched by name** across the two circuits. The same function written with different names (`_t_0_` vs `_u_0_`) is treated as a different function of different variables, and the check answers `False`.
-* Angles are **exact affine expressions**: integer or rational multiples of parameters, plus a rational multiple of `pi`, plus constants. Parentheses and division by numbers are fine (`(_t_0_ + pi/4)/2`); products of parameters are not.
-* A constant must be a multiple of $\pi/4$ (it becomes T/S/Z gates). Anything else, e.g. `pi/8`, raises `NormaliseError`; nothing is approximated.
-* Every parameter used in an angle must be declared. Files without `input` lines are ordinary numeric circuits.
-* Non-parametric Clifford+T circuits also work in mode 13 (exact weights). A numeric rotation like `rz(0.3)` does not (use mode 6 for those).
+---
 
-## 4. Running an equivalence check
+## 3. Running the checks
+
+The call is the same in every mode:
 
 ```python
-from quokka_sharp.functionalities import functionalities
+import os
+os.environ["QUOKKA_CONFIG"] = "config_m3.json"        # or config_m13.json / config.json
+import quokka_sharp as qk
 
-res = functionalities.eq("circuit1.qasm", "circuit2.qasm",
-                         basis="pauli",     # parametric circuits: Pauli basis only
-                         check="cyclic",    # the tested check type for parametric circuits
-                         N=1)
-# True  -> equivalent for ALL parameter values
-# False -> not equivalent (for some parameter values)
-# "TIMEOUT" | "MEMOUT" | "ERROR - ..." (see section 7)
+res = qk.functionalities.eq("A.qasm", "B.qasm", basis="pauli", check="cyclic", N=1)
+# True, False, "TIMEOUT", "ERROR - ..." (solver-side failures; the reason is printed)
 ```
 
-The equivalence criterion is exact: Ganak returns a polynomial; after the reduction $z_0^4=-1$ it must equal the constant $4^n$. There is no tolerance (`FPE` is not used in mode 13).
+Check types (all four work in all three modes; `basis="pauli"`):
 
-## 5. What happens inside (one paragraph per step)
+| `check` | what is summed | numeric expected value $c$ | mode 13: reduced result must be | mode 3: reduced numerator must be |
+|---|---|---|---|---|
+| `cyclic` | all $4^n$ Pauli strings (one file) | $4^n$ | $4^n$ | $4^n\,D$ |
+| `cyclic_linear` | the $2n$ generators $X_i,Z_i$ (one file) | $2n$ | $2n$ | $2n\,D$ |
+| `cyclic_noY` | strings without $Y$ (one file) | $3^n$ | $3^n$ | $3^n\,D$ |
+| `linear` | one generator per file, $2n$ files, `N` of them in parallel | $1$ per file | $1$ | $D$ per file |
 
-| Step | Where | What |
-|---|---|---|
-| parse | `encoding/qasm_parser.py`, `param_angle.py` | reads `input` declarations; angles become exact `Angle` objects |
-| miter | `functionalities.py` | $C_1\,C_2^\dagger$; both circuits' parameter lists are merged |
-| normalise | `encoding/param_normalise.py` | one 1-based registry over both circuits (index 0 is reserved for $z_0=e^{i\pi/4}$), denominators cleared across both circuits, $\pi/4$ constants turned into Clifford+T gates, rotations turned into `Sym` gates |
-| encode | `encoding/cnf.py`, `pauli2cnf.py` | $\cos\beta=(z+z^{-1})/2$, $\sin\beta=-\tfrac{i}{2}(z-z^{-1})$, $1/\sqrt2=(z_0+z_0^{-1})/2$ as Laurent-polynomial weights; both literal polarities are always written |
-| solve | `eq.py` | runs Ganak with `--npolyvars N`; output is collected through files, not pipes |
-| decide | `encoding/laurent.py` | one-pass reduction modulo $z_0^4+1$ and exact comparison with $4^n$ |
+with $D=\prod_j(1+x_j^2)^{M_j}$. The computational basis (`basis="comp"`) works in the numeric mode only; parametric circuits are Pauli-basis only.
 
-## 6. Expectations: how big can it get?
+**Numeric mode (mode 6):** bind every angle to a number and write ordinary QASM; the verdict is within the tolerance `FPE`.
 
-The cost is driven by the **number of symbolic parameters $m$**, not by qubits or T gates. Ganak's raw polynomial is not reduced modulo $z_0^4+1$, and it grows roughly $3\times$ per extra parameter. Measured on a laptop for a 2-qubit EfficientSU2 miter (your numbers will differ):
+**Reading a negative answer (mode 3):** for an inequivalent pair $N-c\,D\neq 0$. The helper
+`quokka_sharp.encoding.tangent.identity_residual(reduced, counts, n, scale)` returns that difference as a certificate.
 
-| Parameters | Circuit vs itself | Circuit vs itself + 1 T gate |
-|---|---|---|
-| 8 | 0.3 s (1.8 MB of solver output) | 0.4 s |
-| 10 | 1.8 s | 5 s (86 MB) |
-| 11 | 6 s (103 MB, 1.8M terms) | 15 s (231 MB, 4M terms, about 1 GB RAM) |
+---
 
-Width and T-count are comparatively cheap: 10 qubits with 20 T gates per circuit and 2 parameters took about 8 s. Rules of thumb: up to about 10 parameters is comfortable; 11 to 12 needs a larger `TIMEOUT` and memory; beyond that the output explodes. Set `TIMEOUT` accordingly in `config_m13.json`.
+## 4. How it works
 
-## 7. Messages you may see
+1. **Parse.** `QASMparser` reads `input` parameters and angles into exact `Angle` objects (`param_angle.py`). `dagger()` and `append()` build the miter $C_1\cdot C_2^\dagger$ and merge the parameter lists.
+2. **Normalise** (`param_normalise.py`, shared by modes 13 and 3). One registry over both circuits (parameter $j\ge1$; index 0 is reserved for $e^{i\pi/4}$); denominators are cleared across both circuits (`t/2` in either circuit makes $\beta=\theta/2$ for every gate using `t`); each unit rotation becomes a `Sym(index, sign)`; multiples of $\pi/4$ become Clifford+T gates.
+3. **Encode** (`pauli2cnf.py`, generated by `pauli2cnf_py_codegen.py`). Rotations add the weighted $\cos/\sin$ variables of the Pauli-basis encoding. The weights depend on the solver mode:
+   * mode 13: $\cos=\frac{z+z^{-1}}{2}$, $\sin=\frac{-i}{2}(z-z^{-1})$ (sign from `Sym`), T weight $\frac{z_0+z_0^{-1}}{2}$.
+   * mode 3: for a rotation about axis $Q$ and a Pauli string $P$: commute $\to 1+x^2$, anticommute and stay $\to 1-x^2$, anticommute and flip $\to \pm 2x$; T weight $\frac{x_0-x_0^3}{2}$. The $1+x^2$ of the commuting branch sits on the **negative literal of the existing state variable** (`x[k]=0` for `rz`, `z[k]=0` for `rx`), so the CNF has **exactly the same variables and clauses** as in mode 13. Every history passes every rotation once, so all histories share the denominator $D$ and Ganak only counts numerators.
+4. **Solve.** `eq.py` writes the identity-check CNF(s), runs `ToolInvocation --npolyvars N file`, and collects the solver output in temporary files (not pipes).
+5. **Decide.** Mode 13: reduce mod $z_0^4+1$ and compare with $c$. Mode 3: reduce mod $x_0^4+1$ and compare with $c\,D$ in one pass over the terms (`tangent.decide_tangent`; $D$ is never expanded). Both comparisons are exact; there is no tolerance.
 
-| Message | Meaning / fix |
+Why mode 3 is sound: $x=\tan(\beta/2)$ misses only $\beta=\pi$, and a polynomial identity that holds on a dense set holds everywhere. The sum over histories ending where they started equals $\lvert\mathrm{tr}\,U\rvert^2\cdot D$, which is $4^nD$ exactly when the miter $U$ is the identity up to a phase.
+
+---
+
+## 5. File map
+
+| file | role |
 |---|---|
-| `NormaliseError: constant part of ... is not a multiple of pi/4` | use $\pi/4$ multiples only |
-| `ParamAngleError: non-affine product ...` / `undeclared parameter ...` | angles must be affine in the declared parameters |
-| `NotImplementedError: parametric circuits are only supported in the Pauli basis` | use `basis="pauli"` |
-| `ValueError: parametric circuits need ganak --mode=13 ...` | the active config is not a mode 13 config (check `QUOKKA_CONFIG`) |
-| `mode 13 weight coefficient ... looks like a float approximation` then `ERROR - unknown error` | a numeric rotation angle (e.g. `rz(0.3)`) was used in mode 13 |
-| `TIMEOUT` | raise `TIMEOUT`, or reduce the number of parameters |
-| `Model counter produced no parseable result` | Ganak printed no result line: check the binary path and that your build supports `--mode=13` / `--npolyvars` |
-| Ganak error "variable ... out of range" | `--npolyvars` too small; do not override it in the config |
+| `quokka_sharp/encoding/poly.py` | exact sparse polynomials (`Fraction` coefficients), the writer for Ganak's syntax, readers for the solver output (one pass, chunked for large files) |
+| `quokka_sharp/encoding/laurent.py` | z-scheme building blocks ($\cos,\sin,1/\sqrt2$, `get_result_laurent`); re-exports `poly.py` for backwards compatibility |
+| `quokka_sharp/encoding/tangent.py` | x-scheme: `rot_weights`, `T_WEIGHT`, `count_sym_gates`, `denominator`, `decide_tangent(reduced, counts, n, scale)`, `identity_residual` |
+| `quokka_sharp/encoding/param_angle.py`, `param_normalise.py` | exact angles and the normaliser (shared by modes 13 and 3) |
+| `quokka_sharp/encoding/pauli2cnf_py_codegen.py` | **generator** of `pauli2cnf.py` (edit this, then regenerate) |
+| `quokka_sharp/encoding/pauli2cnf.py` | generated Pauli-basis encoder with the mode-aware weights |
+| `quokka_sharp/encoding/cnf.py` | CNF object and the weight writers for modes 6, 13 and 3 |
+| `quokka_sharp/eq.py` | solver call, output collection, verdicts for all three modes and all check types |
+| `quokka_sharp/functionalities.py` | public `eq`, `sim`, `syn`, `verify`; parametric circuits are normalised on the miter |
+| `quokka_sharp/config.py` | configuration; `GANAK_MODES = {3, 6, 7, 13}` |
 
-## 8. For developers
+Regenerate the encoder after editing the generator (needs `sympy`):
 
-* `encoding/pauli2cnf.py` is generated. Edit `pauli2cnf_py_codegen.py` and regenerate with `python3 pauli2cnf_py_codegen.py > pauli2cnf.py`. The generator emits the symbolic-weight helpers; regenerating reproduces the committed file exactly.
-* The solver output is read through temporary files (a pipe holds only about 64 KB and used to cause false `TIMEOUT`s for large results); this applies to all solver modes.
-* After changing core files, reinstall: `pip install ./quokka_sharp --force-reinstall`.
+```bash
+cd quokka_sharp/encoding
+python pauli2cnf_py_codegen.py > pauli2cnf.py
+```
 
-## 9. Try it
+---
 
-The notebook `quokka_mode6_mode13_tour.ipynb` walks through everything above: both configs, the numeric flow, each pipeline step on a 2-qubit EfficientSU2 and an equivalent and two inequivalent variants, and stress tests. Put `config.json` and `config_m13.json` next to it. `QUICK = True` in its first cell gives a fast first run.
+## 6. Limits and messages
 
-## 10. Planned
+* Parametric circuits: Pauli basis only; only `rx`/`ry`/`rz` take angles; angles must be exact affine expressions; constants must be multiples of $\pi/4$.
+* Modes 13 and 3: no float angles; mode 3 does not support the computational basis.
+* `eq()` returns `"TIMEOUT"` when `TIMEOUT` is exceeded. Failures inside the solver run (for example a float angle in a symbolic mode) are printed and returned as `"ERROR - unknown error"`.
+* Guards that raise: parametric circuit with `basis="comp"` (`NotImplementedError`); parametric circuit with a solver mode other than 3 or 13 (`ValueError`); computational basis in mode 3 (`ValueError`); `NormaliseError` for constants that are not multiples of $\pi/4$; `ParamAngleError` for non-affine or undeclared angles.
+* GPMC has not been tested with this branch.
 
-A real (tangent half-angle) substitution that removes $z_0$ and most of the post-processing, and integer-coefficient weights.
+---
+
+## 7. Costs (trends)
+
+The cost is dominated by the **size of the polynomial Ganak prints**, not by the CNF, whose size is identical in modes 13 and 3. Timings depend on the machine and on the Ganak build; what holds in general:
+
+* **Depth (more parameters, or more uses of a parameter).** The output of both symbolic modes grows exponentially with the number of parameters. For an equivalent pair mode 3 grows by a fixed factor per parameter, because its answer has exactly $\prod_j(M_j+1)$ terms; mode 13 prints noticeably more terms for the same circuits and its growth per extra parameter keeps increasing. Consequently mode 13 reaches the time limit at smaller circuits than mode 3, and its output files and memory use grow much faster.
+* **Width.** Adding qubits that are only touched by Clifford gates does not change the polynomial and has almost no effect on the run time.
+* **T gates.** They add powers of $x_0$ (or $z_0$) that appear as separate raw terms and merge after the reduction. The more T gates a circuit has, the smaller mode 3's advantage over mode 13 becomes.
+* **Inequivalent pairs** cost about the same as equivalent ones: the solver always counts the full polynomial. Only the verdict differs.
+* **Memory** follows the size of the solver output; very large symbolic runs need a lot of it.
+
+Reducing the number of rotation gates per parameter before encoding (for example by merging adjacent rotations) would shrink the output in both symbolic modes.
+
+---
+
+## 8. Reference material
+
+A reference notebook that walks through all three modes exists; it is not part of the package and is not needed to use it. To run it, keep it in a directory that contains your three configuration files (`config.json`, `config_m13.json`, `config_m3.json`).
+
+---
+
+## 9. Troubleshooting
+
+| symptom | cause and fix |
+|---|---|
+| `ValueError: Unsupported ganak mode ...` | the mode in `ToolInvocation` is not in `GANAK_MODES` (`{3, 6, 7, 13}`) |
+| `"ERROR - unknown error"` for a parametric circuit | read the line printed above it: float angle, or a weight that is not an exact rational |
+| `symbolic weights need ganak --mode=13 ... or --mode=3` | a parametric circuit was run with a numeric configuration; switch `QUOKKA_CONFIG` and call `qc.reload_config()` |
+| `MCError: Model counter produced no parseable result` (mode 6) | the `GetResult` regex does not match; it needs four backslashes in JSON, see the main README |
+| a run reports `TIMEOUT` although the solver is fast | old pipe-based output handling; this branch collects the output in temporary files, make sure you run this version of `eq.py` |
+| very large outputs / memory | use mode 3 (it prints fewer terms for the same circuits), or reduce the number of rotation gates per parameter before encoding |
