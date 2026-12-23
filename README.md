@@ -39,7 +39,7 @@ cp config.example.json config.json
   "DEBUG": false,
   "TIMEOUT": 300,
   "ToolInvocation": "/path/to/gpmc -mode=1",
-  "GetResult": "exact.double.prec-sci.(.+?)\\nc s",
+  "GetResult": "\\\\nc s exact double prec-sci (.+?)\\\\n",
   "FPE": 1e-12
 }
 ```
@@ -62,7 +62,7 @@ cp config.example.json config.json
   "TIMEOUT": 1000,
   "ToolInvocation": "/path/to/gpmc -mode=1",
   "D4ToolInvocation": "/path/to/d4maxT",
-  "GetResult": "exact.double.prec-sci.(.+?)\\nc s",
+  "GetResult": "\\\\nc s exact double prec-sci (.+?)\\\\n",
   "FPE": 1e-12,
   "Precision": 32
 }
