@@ -9,7 +9,13 @@ Install the solvers required by Quokka-Sharp:
 
 - **GPMC** (simulation, verification, equivalence): [GPMC on GitHub](https://github.com/System-Verification-Lab/GPMC)
 - **Ganak** (alternative WMC solver): [Ganak releases](https://github.com/meelgroup/ganak/releases/tag/release%2F2.4.4)
-- **d4max** (synthesis only): [d4v2 on GitHub](https://github.com/jm62300/d4)
+- **d4max** (synthesis only): [d4 on GitHub](https://github.com/jm62300/d4)
+
+**Note:** The structure of the d4 repository has changed. Quokka-Sharp requires the `d4max` binary, which can be built from the demo included in the `v0.1.0` release of d4. After cloning the repository, switch to the corresponding tag using:
+
+```bash
+git switch --detach v0.1.0
+```
 
 Then install Quokka-Sharp:
 
