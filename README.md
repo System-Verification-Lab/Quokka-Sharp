@@ -190,7 +190,7 @@ Install pytest:
 pip install pytest
 ```
 
-Place `qasm_fixtures/` either next to `test_quokka_sharp.py` or one level above it (the project root). The test suite searches both locations automatically.
+Run the tests:
 
 ```bash
 # Run all tests
@@ -203,7 +203,7 @@ pytest tests/test_quokka_sharp.py -v -k "Equivalence"
 pytest tests/test_quokka_sharp.py -v -k "Synthesis"
 ```
 
-If `qasm_fixtures/` is in a non-standard location:
+If `qasm_fixtures/` is not in the same directory as test_quokka_sharp.py:
 
 ```bash
 export QUOKKA_FIXTURES=/path/to/qasm_fixtures
