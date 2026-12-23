@@ -9,7 +9,13 @@ Install the solvers required by Quokka-Sharp:
 
 - **GPMC** (simulation, verification, equivalence): [GPMC on GitHub](https://github.com/System-Verification-Lab/GPMC)
 - **Ganak** (alternative WMC solver): [Ganak releases](https://github.com/meelgroup/ganak/releases/tag/release%2F2.4.4)
-- **d4max** (synthesis only): [d4v2 on GitHub](https://github.com/jm62300/d4)
+- **d4max** (synthesis only): [d4 on GitHub](https://github.com/jm62300/d4)
+
+**Note:** The structure of the d4 repository has changed. Quokka-Sharp requires the `d4max` binary, which can be built from the demo included in the `v0.1.0` release of d4. After cloning the repository, switch to the corresponding tag using:
+
+```bash
+git switch --detach v0.1.0
+```
 
 Then install Quokka-Sharp:
 
@@ -33,7 +39,7 @@ cp config.example.json config.json
   "DEBUG": false,
   "TIMEOUT": 300,
   "ToolInvocation": "/path/to/gpmc -mode=1",
-  "GetResult": "exact.double.prec-sci.(.+?)\\nc s",
+  "GetResult": "\\\\nc s exact double prec-sci (.+?)\\\\n",
   "FPE": 1e-12
 }
 ```
@@ -56,7 +62,7 @@ cp config.example.json config.json
   "TIMEOUT": 1000,
   "ToolInvocation": "/path/to/gpmc -mode=1",
   "D4ToolInvocation": "/path/to/d4maxT",
-  "GetResult": "exact.double.prec-sci.(.+?)\\nc s",
+  "GetResult": "\\\\nc s exact double prec-sci (.+?)\\\\n",
   "FPE": 1e-12,
   "Precision": 32
 }
@@ -184,7 +190,7 @@ Install pytest:
 pip install pytest
 ```
 
-Place `qasm_fixtures/` either next to `test_quokka_sharp.py` or one level above it (the project root). The test suite searches both locations automatically.
+Run the tests:
 
 ```bash
 # Run all tests
@@ -197,7 +203,7 @@ pytest tests/test_quokka_sharp.py -v -k "Equivalence"
 pytest tests/test_quokka_sharp.py -v -k "Synthesis"
 ```
 
-If `qasm_fixtures/` is in a non-standard location:
+If `qasm_fixtures/` is not in the same directory as test_quokka_sharp.py:
 
 ```bash
 export QUOKKA_FIXTURES=/path/to/qasm_fixtures
